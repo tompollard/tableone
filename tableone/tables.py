@@ -1,4 +1,5 @@
 from typing import Optional
+from decimal import Decimal, ROUND_HALF_EVEN
 
 import numpy as np
 import pandas as pd
@@ -177,18 +178,23 @@ class Tables:
 
         return df
 
-    def format_cat(self, row, col, decimals) -> str:
+    @staticmethod
+    def _format_percent(freq, total, n) -> str:
         """
-        Format values to n decimal places.
-        """
-        var = row.name[0]
-        if var in decimals:
-            n = decimals[var]  # type: ignore
-        else:
-            n = 1
-        f = '{{:.{}f}}'.format(n)
+        Format freq / total as a percentage string with n decimal places.
 
-        return f.format(row[col])
+        Rounds the exact ratio of counts rather than its binary floating
+        point approximation. Percentages such as 871 / 2000 * 100 = 43.55
+        have an exact decimal representation, but are stored as doubles
+        marginally below the true value (43.5499999...), which would round
+        down to 43.5 when formatted directly (issue #212). Ties round to
+        even, consistent with IEEE 754 and R's round().
+        """
+        if pd.isnull(total) or total == 0:
+            return ''
+        pct = Decimal(int(freq)) * 100 / Decimal(int(total))
+        return str(pct.quantize(Decimal(10) ** -int(n),
+                                rounding=ROUND_HALF_EVEN))
 
     def create_cat_describe(self,
                             data: pd.DataFrame,
@@ -286,23 +292,28 @@ class Tables:
             )
 
             # set number of decimal places for percent
-            if isinstance(decimals, int):
-                n = decimals
-                f = '{{:.{}f}}'.format(n)
-                df['percent_str'] = df['percent'].astype(float).map(f.format)
-                df['percent_row_str'] = df['percent_row'].astype(float).map(
-                    f.format)
-            elif isinstance(decimals, dict):
-                df.loc[:, 'percent_str'] = df.apply(self.format_cat, axis=1,
-                                                    args=['percent', decimals])
-                df.loc[:, 'percent_row_str'] = df.apply(self.format_cat, axis=1,
-                                                        args=['percent_row', decimals])
-            else:
-                n = 1
-                f = '{{:.{}f}}'.format(n)
-                df['percent_str'] = df['percent'].astype(float).map(f.format)
-                df['percent_row_str'] = df['percent_row'].astype(float).map(
-                    f.format)
+            # format the exact ratio of counts (rather than the binary
+            # float approximation) so that exact decimal ties such as
+            # 43.55% are rounded as expected (issue #212)
+            def _n_decimals(var):
+                if isinstance(decimals, dict):
+                    return decimals.get(var, 1)
+                if isinstance(decimals, int):
+                    return decimals
+                return 1
+
+            group_totals = df.groupby(level=0)['freq'].sum()
+
+            df['percent_str'] = [
+                self._format_percent(freq, group_totals[var],
+                                     _n_decimals(var))
+                for (var, _), freq in df['freq'].items()
+            ]
+            df['percent_row_str'] = [
+                self._format_percent(freq, full_counts.get(idx, np.nan),
+                                     _n_decimals(idx[0]))
+                for idx, freq in df['freq'].items()
+            ]
 
             # join count column
             df = df.join(ct)
