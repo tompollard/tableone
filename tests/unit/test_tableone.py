@@ -775,6 +775,34 @@ class TestTableOne(object):
         assert all(t4_group0 == t4_group0_expected)
         assert all(t4_group1 == t4_group1_expected)
 
+    def test_percent_rounding_of_exact_decimal_ties(self):
+        """
+        Percentages with an exact decimal representation ending in 5 must be
+        rounded from the exact ratio of counts, not from the binary floating
+        point approximation (issue #212).
+
+        e.g. 871 / 2000 * 100 = 43.55, but the stored double is
+        43.5499999999999971578, which formatted directly gives 43.5.
+        """
+        # 43.55% at 1 decimal place -> 43.6 (not 43.5)
+        df = pd.DataFrame({'outcome': [1] * 871 + [0] * 1129})
+        t1 = TableOne(df, categorical=['outcome'], decimals=1)
+        values = t1.tableone.loc['outcome, n (%)']['Overall'].values
+        assert '871 (43.6)' in values
+        assert '1129 (56.4)' in values
+
+        # decimals specified as a dict
+        t2 = TableOne(df, categorical=['outcome'], decimals={'outcome': 1})
+        values = t2.tableone.loc['outcome, n (%)']['Overall'].values
+        assert '871 (43.6)' in values
+
+        # 56.5% at 0 decimal places -> 56 (ties round to even, as in R)
+        df = pd.DataFrame({'outcome': [1] * 87 + [0] * 113})
+        t3 = TableOne(df, categorical=['outcome'], decimals=0)
+        values = t3.tableone.loc['outcome, n (%)']['Overall'].values
+        assert '87 (44)' in values
+        assert '113 (56)' in values
+
     def test_nan_rows_not_deleted_in_categorical_columns(self):
         """
         Test that rows in categorical columns are not deleted if there are null
