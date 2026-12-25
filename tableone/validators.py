@@ -121,7 +121,7 @@ class InputValidator:
             if isinstance(pval_adjust, str):
                 if pval_adjust.lower() not in valid_methods:
                     msg = (f"Invalid 'pval_adjust' value: '{pval_adjust}'. "
-                           f"Expected one of {', '.join(valid_methods)} or None.")
+                           f"Expected one of {', '.join(sorted(filter(None, valid_methods)))} or None.")
                     raise ValueError(msg)
             else:
                 msg = (f"Invalid type for 'pval_adjust': expected a string or None, "

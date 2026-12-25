@@ -1563,3 +1563,63 @@ def test_pandas_string_dtype_with_overall():
 
     assert table.tableone is not None
     assert 'Overall' in str(table.tableone.columns)
+
+
+@pytest.mark.parametrize("method", ["bonferroni", "sidak", "holm-sidak", "simes-hochberg", "hommel"])
+def test_pval_adjust_leaves_out_untested_variables(method):
+    """
+    A variable without a p-value is not adjusted and does not affect the others.
+    """
+    data = pd.DataFrame({"group": ["a"] * 20 + ["b"] * 20,
+                         "x": np.arange(40.0),
+                         "y": np.arange(40.0) % 7,
+                         "untested": [np.nan] * 20 + list(range(20))})
+
+    def adjusted(columns):
+        table = TableOne(data, columns=columns, categorical=[], continuous=columns,
+                         groupby="group", pval=True, pval_adjust=method)
+        return table.htest_table["P-Value (adjusted)"].astype(float)
+
+    result = adjusted(["x", "y", "untested"])
+
+    assert np.isnan(result["untested"])
+    np.testing.assert_allclose(result[["x", "y"]], adjusted(["x", "y"]))
+
+
+def test_pval_adjust_unknown_method_raises_value_error():
+    data = pd.DataFrame({"group": ["a", "b"] * 5, "x": range(10)})
+
+    with pytest.raises(ValueError, match="Invalid 'pval_adjust' value"):
+        TableOne(data, groupby="group", pval=True, pval_adjust="nonsense")
+
+
+@pytest.mark.parametrize("groups", [["a", "b"], ["a", "b", "c"]])
+def test_categorical_group_without_data_is_not_tested(groups):
+    """
+    As for continuous variables, a group with no observations means no test.
+    """
+    data = pd.DataFrame({"group": [g for g in groups for _ in range(20)],
+                         "cat": [None] * 20 + ["x", "y"] * 10 * (len(groups) - 1)})
+
+    with pytest.warns(UserWarning, match="No P-Value was computed for cat"):
+        table = TableOne(data, columns=["cat"], categorical=["cat"], groupby="group",
+                         pval=True, include_null=False, htest_name=True)
+
+    assert table.htest_table.loc["cat", "Test"] == "Not tested"
+    assert pd.isna(table.htest_table.loc["cat", "P-Value"])
+
+
+@pytest.mark.parametrize("third_level", ["r", "a"])
+def test_categorical_smd_ignores_levels_absent_from_both_groups(third_level):
+    """
+    A level seen only in a third group does not change the SMD of the other two,
+    whether it sorts after ("r") or before ("a") their levels.
+    """
+    data = pd.DataFrame({"group": ["a"] * 10 + ["b"] * 10 + ["c"] * 10,
+                         "cat": ["p", "q"] * 5 + ["p", "p", "q", "q", "q"] * 2 + ["p", third_level] * 5})
+
+    def smd(df):
+        table = TableOne(df, columns=["cat"], categorical=["cat"], groupby="group", smd=True)
+        return float(table.smd_table.loc["cat", "SMD (a,b)"])
+
+    assert smd(data) == pytest.approx(smd(data[data["group"] != "c"]))

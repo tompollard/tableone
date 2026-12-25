@@ -82,6 +82,11 @@ class Tables:
             elif is_categorical:
                 catlevels = sorted(data[v].astype('category').cat.categories)
                 cross_tab = pd.crosstab(data[groupby].rename('_groupby_var_'), data[v])
+                # crosstab leaves out groups with no observations: add them
+                # back, so that the variable is not tested.
+                empty = [s for s in groupbylvls if s not in cross_tab.index]
+                if empty:
+                    cross_tab = cross_tab.reindex([*cross_tab.index, *empty], fill_value=0)
                 min_observed = cross_tab.sum(axis=1).min()
                 grouped_data = cross_tab.T.to_dict('list')
 
@@ -106,10 +111,16 @@ class Tables:
 
         # correct for multiple testing
         if pval and pval_adjust:
-            adjusted = self.statistics.multipletests(df['P-Value'],
-                                                     alpha=0.05,
-                                                     method=pval_adjust)
-            df['P-Value (adjusted)'] = adjusted[1]
+            # Variables that were not tested hold NaN. Leave them out, so that
+            # they are not counted and do not turn other values into NaN.
+            pvalues = df['P-Value'].astype(float)
+            tested = pvalues.notna()
+            df['P-Value (adjusted)'] = np.nan
+            if tested.any():
+                adjusted = self.statistics.multipletests(pvalues[tested].to_numpy(),
+                                                         alpha=0.05,
+                                                         method=pval_adjust)
+                df.loc[tested, 'P-Value (adjusted)'] = adjusted[1]
             df['adjust method'] = pval_adjust
 
         return df
