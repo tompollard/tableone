@@ -316,6 +316,12 @@ class Statistics:
         prop1 = np.asarray(prop1)
         prop2 = np.asarray(prop2)
 
+        # Levels absent from both datasets (seen only in other groups) would
+        # make the covariance matrix singular
+        present = (prop1 != 0) | (prop2 != 0)
+        prop1 = prop1[present]
+        prop2 = prop2[present]
+
         # Drop first level for consistency with R tableone
         # "to eliminate dependence if more than two levels"
         prop1 = prop1[1:]
