@@ -169,6 +169,10 @@ class TableOne:
     tukey_test : bool, default: False
         Run Tukey's test for far outliers. If variables are found to
         have far outliers, a remark will be added below the Table 1.
+    remarks : bool, optional
+        If False, do not display remarks below the Table 1, even when
+        dip_test, normal_test, or tukey_test is enabled. If omitted,
+        remarks from any enabled test are displayed.
     include_null : bool, default: True
         Include None/Null values for categorical variables by treating them as a
         category level.
@@ -234,7 +238,7 @@ class TableOne:
                  sort: Union[bool, str] = False,
                  limit: Union[int, dict, None] = None,
                  order: Optional[dict] = None,
-                 remarks: bool = False,
+                 remarks: Optional[bool] = None,
                  label_suffix: bool = True,
                  decimals: Union[int, dict] = 1,
                  smd: bool = False,
@@ -252,6 +256,7 @@ class TableOne:
 
         # Warn about deprecated parameters
         handle_deprecated_parameters(labels, isnull, pval_test_name, remarks)
+        self._show_remarks = remarks is not False
 
         # Attach submodules
         self.statistics = Statistics()
@@ -508,6 +513,8 @@ class TableOne:
         Generate a series of remarks that the user should consider
         when interpreting the summary statistics.
         """
+        if not getattr(self, "_show_remarks", True):
+            return ""
         if self.cont_describe is not None:
             # generate warnings for continuous variables
             if self._continuous and self._tukey_test:

@@ -1563,3 +1563,100 @@ def test_pandas_string_dtype_with_overall():
 
     assert table.tableone is not None
     assert 'Overall' in str(table.tableone.columns)
+
+
+def test_remarks_false_suppresses_test_remarks():
+    """
+    Test that remarks=False suppresses remark text below the table even when
+    statistical distribution tests are enabled, without altering table values
+    or raising a deprecation warning.
+    """
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({
+        'bimodal': np.concatenate([rng.normal(-10, 1, 50), rng.normal(10, 1, 50)]),
+        'outliers': np.concatenate([rng.normal(0, 1, 98), [100.0, 200.0]]),
+    })
+
+    with warnings.catch_warnings(record=True) as default_warnings:
+        warnings.simplefilter('always', DeprecationWarning)
+        t_default = TableOne(df, dip_test=True, normal_test=True, tukey_test=True)
+
+    assert not any('remarks' in str(w.message) for w in default_warnings)
+    shown = str(t_default)
+    assert 'Normality test reports' in shown
+    assert 'Tukey test indicates far outliers' in shown
+    assert "Hartigan's Dip Test reports possible" in shown
+
+    with warnings.catch_warnings(record=True) as false_warnings:
+        warnings.simplefilter('always', DeprecationWarning)
+        t_hidden = TableOne(df, dip_test=True, normal_test=True, tukey_test=True, remarks=False)
+
+    assert not any('remarks' in str(w.message) for w in false_warnings)
+    hidden_str = str(t_hidden)
+    hidden_repr = repr(t_hidden)
+    for text in (hidden_str, hidden_repr):
+        assert 'Normality test reports' not in text
+        assert 'Tukey test indicates far outliers' not in text
+        assert "Hartigan's Dip Test reports possible" not in text
+        assert text == t_hidden.tableone.to_string()
+
+    pd.testing.assert_frame_equal(t_hidden.tableone, t_default.tableone)
+    assert t_hidden.cont_describe is not None
+    assert {'normality', 'far_outliers', 'hartigan_dip'}.issubset(
+        t_hidden.cont_describe.columns.levels[0]
+    )
+
+
+def test_remarks_false_suppresses_html_remarks():
+    """
+    Test that remarks=False suppresses remark text in HTML output.
+    """
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({
+        'age': rng.normal(50, 10, 100),
+        'x': np.concatenate([rng.normal(0, 1, 98), [100.0, 200.0]]),
+    })
+
+    t_default = TableOne(df, normal_test=True, tukey_test=True)
+    assert 'Normality test reports' in t_default._repr_html_()
+    assert 'Tukey test indicates far outliers' in t_default._repr_html_()
+
+    t_hidden = TableOne(df, normal_test=True, tukey_test=True, remarks=False)
+    html = t_hidden._repr_html_()
+    assert 'Normality test reports' not in html
+    assert 'Tukey test indicates far outliers' not in html
+    assert html == t_hidden.tableone._repr_html_()
+
+
+def test_remarks_true_preserves_deprecation_warning_and_display():
+    """
+    Test that remarks=True still emits the deprecation warning, shows remarks
+    from enabled tests, and does not enable tests on its own.
+    """
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({
+        'age': rng.normal(50, 10, 100),
+        'x': np.concatenate([rng.normal(0, 1, 98), [100.0, 200.0]]),
+    })
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always', DeprecationWarning)
+        t_with_test = TableOne(df, normal_test=True, remarks=True)
+
+    assert any(
+        issubclass(w.category, DeprecationWarning) and 'remarks' in str(w.message)
+        for w in caught
+    )
+    assert 'Normality test reports' in str(t_with_test)
+
+    with warnings.catch_warnings(record=True) as caught_only:
+        warnings.simplefilter('always', DeprecationWarning)
+        t_only_remarks = TableOne(df, remarks=True)
+
+    assert any(
+        issubclass(w.category, DeprecationWarning) and 'remarks' in str(w.message)
+        for w in caught_only
+    )
+    assert 'Normality test reports' not in str(t_only_remarks)
+    assert 'Tukey test indicates far outliers' not in str(t_only_remarks)
+    assert "Hartigan's Dip Test reports possible" not in str(t_only_remarks)
