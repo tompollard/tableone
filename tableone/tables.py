@@ -396,7 +396,7 @@ class Tables:
             cont_data = cont_data.merge(data[[groupby]], left_index=True, right_index=True)
 
             # group and aggregate data
-            df_cont = pd.pivot_table(cont_data, columns=[groupby], aggfunc=aggfuncs)
+            df_cont = pd.pivot_table(cont_data, columns=[groupby], aggfunc=aggfuncs, observed=True)
         else:
             # if no groupby, just add single group column
             df_cont = cont_data.apply(aggfuncs).T  # type: ignore
@@ -411,6 +411,16 @@ class Tables:
         df_cont.columns = df_cont.columns.set_levels(agg_rename, level=0)  # type: ignore
 
         return df_cont
+
+    @staticmethod
+    def _unwrap_categorical_columns(columns: pd.Index) -> pd.Index:
+        """
+        Convert a CategoricalIndex to a plain Index while preserving category
+        values so DataFrame.join works across Python 3.12+ and pandas.
+        """
+        if isinstance(columns, pd.CategoricalIndex):
+            return pd.Index(columns.to_numpy(), name=columns.name)
+        return columns
 
     def create_cont_table(self,
                           data,
@@ -439,12 +449,8 @@ class Tables:
 
         # add a column of null counts as 1-count() from previous function
         nulltable = data[continuous].isnull().sum().to_frame(name='Missing')
-        try:
-            table = table.join(nulltable)
-        # if columns form a CategoricalIndex, need to convert to string first
-        except TypeError:
-            table.columns = table.columns.astype(str)
-            table = table.join(nulltable)
+        table.columns = self._unwrap_categorical_columns(table.columns)
+        table = table.join(nulltable)
 
         # add an empty value column, for joining with cat table
         table['value'] = ''
@@ -499,12 +505,8 @@ class Tables:
             isnull = data[categorical].isnull().sum().to_frame(name='Missing')
             isnull.index = isnull.index.rename('variable')
 
-        try:
-            table = table.join(isnull)
-        # if columns form a CategoricalIndex, need to convert to string first
-        except TypeError:
-            table.columns = table.columns.astype(str)
-            table = table.join(isnull)
+        table.columns = self._unwrap_categorical_columns(table.columns)
+        table = table.join(isnull)
 
         # add pval column
         if pval and pval_adjust:
