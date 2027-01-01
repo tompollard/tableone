@@ -84,12 +84,13 @@ def get_groups(data, groupby, order, reserved_columns):
     If groupby is not specified, there will be a single "overall" group.
     """
     if groupby:
-        groupbylvls = sorted(data.groupby(groupby).groups.keys())  # type: ignore
+        groupbylvls = sorted(data.groupby(groupby, observed=True).groups.keys())  # type: ignore
 
         # reorder the groupby levels if order is provided
         if order and groupby in order:
+            ordered = [x for x in order[groupby] if x in groupbylvls]
             unordered = [x for x in groupbylvls if x not in order[groupby]]
-            groupbylvls = order[groupby] + unordered
+            groupbylvls = ordered + unordered
 
         # check that the group levels do not include reserved words
         for level in groupbylvls:
